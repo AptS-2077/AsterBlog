@@ -7,14 +7,14 @@ authors = [
     "AptS-1548 <apts-1548@esaps.net>",
     "AptS-1738 <apts-1738@esaps.net>",
 ]
-repository = "https://github.com/AptS-1547/AsterBlog"
+repository = "https://github.com/AptS-2077/AsterBlog"
 license = "MIT"
 edition = "2024"
-rust-version = "1.91.1"
+rust-version = "1.95.0"
 
 # 优化配置
 [profile.dev]
-opt-level = 1
+opt-level = 0
 lto = false
 codegen-units = 16
 panic = "unwind"
@@ -44,40 +44,31 @@ strip = true
 
 
 
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [dependencies]
-actix-web = { version = "4.13.0", features = ["compress-brotli", "compress-gzip"] }
-api-docs-macros = { path = "api-docs-macros" }
-argon2 = "0.5.3"
-aws-credential-types = { version = "1.2.14", features = ["hardcoded-credentials"] }
-aws-sdk-s3 = { version = "1.131.0", default-features = false, features = ["sigv4a", "http-1x", "default-https-client", "rt-tokio"] }
-aws-smithy-http = "0.63"
-clap = { version = "4", features = ["derive", "env"], optional = true }
-dotenvy = "0.15"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
-jsonwebtoken = { version = "10", features = ["rust_crypto"] }
-moka = { version = "0.12.15", features = ["future"] }
-prometheus = { version = "0.14", optional = true, default-features = false }
-rand = { version = "0.10.1", default-features = false, features = ["std", "std_rng", "thread_rng"] }
-redis = { version = "1.2.0", features = ["connection-manager", "tokio-comp", "tokio-rustls-comp"] }
-rust-embed = "8"
-sea-orm = { version = "~2.0.0-rc.38", features = ["sqlx-mysql", "sqlx-postgres", "sqlx-sqlite", "macros", "runtime-tokio-rustls"] }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.149"
-serde_repr = "0.1.20"
-sysinfo = { version = "0.38", optional = true, default-features = false, features = ["system"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "fs", "io-util"] }
-tokio-util = { version = "0.7", features = ["io", "io-util"] }
-tracing = { version = "0.1.44", default-features = false}
-tracing-appender = "0.2.5"
-tracing-subscriber = { version = "0.3.23", default-features = false, features = ["ansi", "env-filter", "fmt", "json"] }
-utoipa = { version = "5.4.0", features = ["chrono", "actix_extras", "repr"], optional = true }
-utoipa-swagger-ui = { version = "9.0.2", features = ["actix-web"], optional = true }
-uuid = { version = "1", features = ["v4"] }
-zip = { version = "8", default-features = false, features = ["deflate"] }
+anyhow = "1"
+reqwest = {version="0.13",default-features=false,features=["rustls"]}
+url = "2"
+rust-embed = {version="8", features=["debug-embed"]}
+aster_forge_db = "=0.1.0-alpha.7"
+sea-orm = {version = "2.0.4", default-features = false, features = ["macros", "runtime-tokio"]}
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "signal"] }
+minijinja = "2"
+pulldown-cmark = {version = "0.13", default-features = false, features = ["html"]}
+ammonia = "4"
+chrono = {version = "0.4", features = ["serde"]}
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+rand = "0.10"
+aster_forge_crypto = {version = "=0.1.0-alpha.5", features = ["password","sha256"]}
+
+tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
-
-[build-dependencies]
-
-[lib]
-doctest = false
+tempfile = "3"

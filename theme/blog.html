@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{% if article %}{{ article.title }} · {% endif %}{{ site }}</title>
+<link rel="stylesheet" href="/blog.css">
+</head>
+<body>
+<header><a class="brand" href="/"><span aria-hidden="true">✳</span>{{ site }}</a>
+<a class="nav" href="/">文章归档</a></header>
+<main>
+{% if article %}
+<article>
+<p class="date">{{ article.date }}　/　{{ article.author }}</p>
+<h1>{{ article.title }}</h1>
+<section>{{ body | safe }}</section>
+<a class="back" href="/">← 返回全部文章</a>
+</article>
+<div id="comments" data-post="{{ article.id }}" hidden>
+<h2>评论</h2><div id="entries"></div>
+<form><p id="identity"></p><fieldset><input name="nickname" aria-label="昵称" placeholder="昵称（必填）" required maxlength="64"><input name="email" aria-label="邮箱" placeholder="邮箱（选填，用于 Gravatar）" type="email"><input name="website" aria-label="个人网站" placeholder="个人网站（选填）" type="url"></fieldset>
+<textarea name="message" aria-label="评论内容" placeholder="写下你的评论…" required maxlength="2000"></textarea>
+<button>发表评论</button><p role="status"></p></form></div>
+<script src="/comments.js" defer></script>
+{% else %}
+<div class="intro"><small>JOURNAL　 /　 {{ posts | length }} 篇</small><h1>文章归档</h1></div>
+{% for post in posts %}
+<a class="entry" href="/posts/{{ post.id }}/">
+<time>{{ post.date }}</time>
+<div><h2>{{ post.title }}</h2><small>{{ post.author }}</small></div>
+<span aria-hidden="true">↗</span>
+</a>
+{% else %}
+<p>这里还没有公开的文章。</p>
+{% endfor %}
+{% endif %}
+</main>
+<footer>{{ site }} <small>Powered by AsterBlog　<a href="/admin/">登录</a></small></footer>
+</body></html>
