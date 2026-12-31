@@ -178,6 +178,7 @@ function Studio({ user, exit }: { user: User; exit: () => void }) {
   function command(post: Post, action: string) {
     const title = action === "trash" ? "移入回收站" : labels[action];
     const subtitle: Record<string, string> = {
+      publish_draft: "将按当前保存的内容发布，所有访客都能阅读。",
       purge: "文章、全部修订和评论将被永久删除，无法恢复。",
       block: "文章将立即停止公开。只有管理员可以解除限制。",
       withdraw: "文章将停止公开，可编辑后重新发布。",
@@ -197,7 +198,7 @@ function Studio({ user, exit }: { user: User; exit: () => void }) {
           reason,
         });
         await load(page);
-        say("操作成功");
+        say(action === "publish_draft" ? "文章已发布" : "操作成功");
       },
     });
   }

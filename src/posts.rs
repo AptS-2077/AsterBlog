@@ -121,6 +121,7 @@ pub async fn detail(
 enum Action {
     Save,
     Publish,
+    PublishDraft,
     Withdraw,
     Block,
     Unblock,
@@ -153,6 +154,18 @@ pub async fn change(
         .await
         .map_err(internal)?
         .map(Json)
+}
+
+async fn saved_content(db: &impl ConnectionTrait, post: &Post) -> Result<String> {
+    let row = db
+        .query_one_raw(sql(
+            db,
+            "SELECT content FROM ab_versions WHERE post_id=? AND revision=?",
+            [post.id.clone().into(), post.head.into()],
+        ))
+        .await?
+        .ok_or(MISSING)?;
+    Ok(row.try_get("", "content")?)
 }
 
 async fn apply(app: App, h: HeaderMap, c: Change) -> Result<String> {
@@ -217,25 +230,20 @@ async fn apply(app: App, h: HeaderMap, c: Change) -> Result<String> {
                     "标题需 1–160 个字符，正文最多 60000 字节，发布时不能为空",
                 ));
             }
-            let changed = if p.head == 0 || title != p.title {
-                true
-            } else {
-                let old = db
-                    .query_one_raw(sql(
-                        &db,
-                        "SELECT content FROM ab_versions WHERE post_id=? AND revision=?",
-                        [p.id.clone().into(), p.head.into()],
-                    ))
-                    .await?
-                    .ok_or(MISSING)?;
-                old.try_get::<String>("", "content")? != c.content
-            };
+            let changed =
+                p.head == 0 || title != p.title || saved_content(&db, &p).await? != c.content;
             if changed {
                 p.head += 1;
                 db.execute_raw(sql(&db,"INSERT INTO ab_versions (post_id,revision,title,content,saved_by,saved_at) VALUES (?,?,?,?,?,?)",
                   [p.id.clone().into(),p.head.into(),title.into(),c.content.into(),user.name.into(),time.clone().into()])).await?;
             }
             p.published = publishing.then_some(p.head);
+        }
+        PublishDraft if !live && p.blocked == 0 => {
+            if saved_content(&db, &p).await?.trim().is_empty() {
+                return Err(invalid("草稿正文为空，请编辑文章后再发布"));
+            }
+            p.published = Some(p.head);
         }
         Withdraw if live && p.author == user.name => p.published = None,
         Block if live && admin && p.author != user.name => {

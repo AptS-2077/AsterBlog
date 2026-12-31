@@ -105,6 +105,20 @@ test("首次安装、锁定向导、发布、匿名评论与审核", async ({ pa
     await expect(page.getByText("第一篇笔记", { exact: true })).toHaveCount(0);
     await click("文章管理");
     await expect(page.getByText("草稿", { exact: true }).last()).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 850 });
+    await click("第一篇笔记 更多");
+    await expect(page.getByRole("menuitem")).toHaveText([
+      "编辑文章",
+      "发布文章",
+      "移入回收站",
+    ]);
+    await page.getByRole("menuitem", { name: "发布文章" }).click();
+    await click("确认");
+    await expect(page.getByText("文章已发布")).toBeVisible();
+    await expect((await page.request.get(root)).text()).resolves.toContain(
+      "第一篇笔记",
+    );
+    await page.setViewportSize({ width: 1440, height: 850 });
     await click("用户管理");
     await click("关闭注册");
     await expect(page.getByRole("button", { name: "开放注册" })).toBeVisible();

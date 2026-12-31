@@ -45,6 +45,7 @@ export const labels: Record<string, string> = {
   all: "全部",
   save: "保存草稿",
   publish: "发布",
+  publish_draft: "发布文章",
   withdraw: "撤回为草稿",
   block: "下架文章",
   unblock: "解除下架",
@@ -60,9 +61,9 @@ export function postActions(
   const admin = user.role === "admin";
   if (!admin && !(own && user.role === "author")) return [];
   if (post.trashed) return ["restore", "purge"];
-  if (post.blocked && admin) return ["unblock", "trash"];
+  if (post.blocked) return admin ? ["unblock", "trash"] : ["trash"];
   if (post.published) return [own ? "withdraw" : "block", "trash"];
-  return ["trash"];
+  return ["publish_draft", "trash"];
 }
 export const state = (p: Pick<Post, "trashed" | "blocked" | "published">) =>
   p.trashed ? "回收站" : p.blocked ? "已下架" : p.published ? "已发布" : "草稿";

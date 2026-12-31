@@ -1,6 +1,20 @@
 import { test, expect } from "bun:test";
 import { postActions, state } from "./model";
 
+test("只有可管理的普通草稿显示发布文章", () => {
+  const author = { name: "alice", role: "author" };
+  const admin = { name: "owner", role: "admin" };
+  const draft = { author: "alice", published: null, blocked: 0, trashed: 0 };
+  expect(postActions(draft, author)).toEqual(["publish_draft", "trash"]);
+  expect(postActions(draft, admin)).toEqual(["publish_draft", "trash"]);
+  expect(postActions(draft, { ...author, name: "bob" })).toEqual([]);
+  expect(postActions({ ...draft, blocked: 1 }, author)).toEqual(["trash"]);
+  expect(postActions({ ...draft, trashed: 1 }, admin)).toEqual([
+    "restore",
+    "purge",
+  ]);
+});
+
 test("本人只能撤回，管理员只能下架他人的文章", () => {
   const admin = { name: "owner", role: "admin" };
   const author = { name: "alice", role: "author" };

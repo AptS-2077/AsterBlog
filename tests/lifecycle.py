@@ -128,12 +128,12 @@ def run(cwd, first):
         key = call("/api/posts", draft, author)
         url = "/posts/" + key + "/"
 
-        def mutate(action, actor=author, expected=200, **data):
+        def mutate(action, actor=None, expected=200, **data):
             row = call("/api/posts/" + key, cookie=admin)["post"]
             return call(
                 "/api/posts",
                 dict(action=action, id=key, generation=row["generation"], **data),
-                actor,
+                author if actor is None else actor,
                 expected,
             )
 
@@ -186,11 +186,32 @@ def run(cwd, first):
         mutate("trash", author)
         mutate("restore", author)
         mutate("publish", author, 403, title="x", content="y")
+        mutate("publish_draft", author, 403)
+        mutate("publish_draft", admin, 403)
         mutate("unblock", admin)
         mutate("publish", author, title="back", content="again")
         mutate("withdraw", author)
         call(url, expected=404)
+        previous = call("/api/posts/" + key, cookie=author)["post"]
+        mutate("save", title="Empty", content="  ")
+        mutate("publish_draft", author, 422)
+        mutate("save", title="Latest", content="**latest saved text**")
+        call(
+            "/api/posts",
+            dict(action="publish_draft", id=key, generation=previous["generation"]),
+            author,
+            409,
+        )
+        call(url, expected=404)
+        saved = call("/api/posts/" + key, cookie=author)
+        mutate("publish_draft", author)
+        published = call("/api/posts/" + key, cookie=author)
+        assert published["post"]["published"] == saved["post"]["head"]
+        assert published["versions"] == saved["versions"]
+        assert "<strong>latest saved text</strong>" in call(url)
+        mutate("publish_draft", author, 403)
         mutate("trash", author)
+        mutate("publish_draft", admin, 409)
         mutate("purge", author)
         assert not call("/api/moderation", cookie=admin)
         call("/api/users", dict(name="alice", role="author", disabled=True), admin)
