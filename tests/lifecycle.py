@@ -163,10 +163,17 @@ def run(cwd, first):
         assert call(comments) == []
         entry = call("/api/moderation", cookie=author)[0]
         assert entry["ip"] == "127.0.0.1"
+        review_avatar = "/api/moderation/" + entry["id"] + "/avatar"
+        public_avatar = "/api/avatar/" + entry["id"]
+        call(public_avatar, expected=404)
+        call(review_avatar, expected=401)
+        assert "<svg" in call(review_avatar, cookie=author)
+        assert "<svg" in call(review_avatar, cookie=admin)
         assert call(comments, dict(message="ok"), author) == "public"
         review = {"id": entry["id"], "from": "pending", "to": "public"}
         call("/api/moderation", review, author)
         call("/api/moderation", review, admin, 409)
+        assert "<svg" in call(public_avatar)
         public = call(comments)
         assert len(public) == 2 and all(
             "ip" not in c and "avatar" not in c for c in public
@@ -174,6 +181,7 @@ def run(cwd, first):
         limited = role("visitor")
         call("/api/moderation", cookie=author, expected=401)
         call("/api/moderation", cookie=limited, expected=403)
+        call(review_avatar, cookie=limited, expected=403)
         call("/api/posts/" + key, cookie=limited, expected=403)
         author = role("author")
         call("/api/posts/" + key, cookie=author)
@@ -182,6 +190,8 @@ def run(cwd, first):
         assert "second" in call(url)
         mutate("block", admin, reason="test")
         assert call(comments) == []
+        call(public_avatar, expected=404)
+        assert "<svg" in call(review_avatar, cookie=admin)
         call(url, expected=404)
         mutate("trash", author)
         mutate("restore", author)

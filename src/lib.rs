@@ -101,6 +101,10 @@ async fn open(
         )
         .route("/api/avatar/{id}", get(comments::image))
         .route(
+            "/api/moderation/{id}/avatar",
+            get(comments::moderation_image),
+        )
+        .route(
             "/api/moderation",
             get(comments::queue).post(comments::review),
         )

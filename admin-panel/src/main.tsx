@@ -525,11 +525,23 @@ function Studio({ user, exit }: { user: User; exit: () => void }) {
                     {visible.map((c) => (
                       <div className="line" key={c.id}>
                         <div className="grow min-w-0 wrap-anywhere">
-                          <b>{c.nickname}</b>　
-                          <small>
-                            {c.account ? "已登录" : "未登录"} ·{" "}
-                            {date(c.created_at)} · {c.title}
-                          </small>
+                          <div className="flex items-center gap-2">
+                            <img
+                              className="avatar shrink-0 object-cover"
+                              src={`/api/moderation/${c.id}/avatar`}
+                              alt=""
+                              loading="lazy"
+                            />
+                            <div className="min-w-0">
+                              <b className="me-2">{c.nickname}</b>
+                              <small>
+                                <span className="whitespace-nowrap">
+                                  {c.account ? "已登录" : "未登录"}
+                                </span>{" "}
+                                · {date(c.created_at)} · {c.title}
+                              </small>
+                            </div>
+                          </div>
                           <p className="my-2 whitespace-pre-wrap">
                             {c.message}
                           </p>

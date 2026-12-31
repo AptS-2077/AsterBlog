@@ -83,10 +83,38 @@ test("首次安装、锁定向导、发布、匿名评论与审核", async ({ pa
     await expect(reader.getByRole("status")).toContainText("等待审核");
     await click("评论审核");
     await expect(page.getByText(/127.0.0.1/)).toBeVisible();
+    const avatars = page.locator('img[src^="/api/moderation/"]');
+    await expect(avatars).toHaveCount(1);
+    await expect
+      .poll(() => avatars.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(page.getByText("访客", { exact: true })).toHaveCSS(
+      "margin-inline-end",
+      "8px",
+    );
     await click("通过");
     await expect(page.locator(".badge")).toContainText("已公开");
     await reader.reload();
     await expect(reader.locator("#entries")).toContainText("阅读愉快");
+    const postId = new URL(reader.url()).pathname.split("/")[2];
+    const reply = await page.request.post(root + "/api/comments/" + postId, {
+      headers: { "X-Aster": "1" },
+      data: { message: "谢谢！" },
+    });
+    expect(reply.ok()).toBeTruthy();
+    await click("文章管理");
+    await click("评论审核");
+    await expect(avatars).toHaveCount(2);
+    await expect(page.getByText("已登录", { exact: true })).toBeVisible();
+    await expect(page.getByText("未登录", { exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        avatars.evaluateAll((images) =>
+          images.every((img) => (img as HTMLImageElement).naturalWidth > 0),
+        ),
+      )
+      .toBe(true);
+    await check("moderation");
     await reader.close();
     await click("文章管理");
     await click("第一篇笔记 更多");

@@ -204,8 +204,41 @@ pub async fn review(
 
 // The browser sees a comment id. Neither email nor hash is in the public DTO.
 pub async fn image(State(app): State<App>, Path(id): Path<String>) -> Result<Response> {
-    let db = &app.db;
-    let row=db.query_one_raw(sql(db,"SELECT COALESCE(u.avatar,c.avatar) AS digest FROM ab_comments c JOIN ab_posts p ON c.post_id=p.id LEFT JOIN ab_users u ON u.name=c.account WHERE c.id=? AND c.status='public' AND p.published IS NOT NULL",[id.into()])).await?.ok_or(MISSING)?;
+    comment_image(&app, id, None).await
+}
+
+pub async fn moderation_image(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    h: HeaderMap,
+) -> Result<Response> {
+    let reviewer = current(&app.db, &h).await?;
+    comment_image(&app, id, Some(reviewer)).await
+}
+
+async fn comment_image(
+    app: &Blog,
+    id: String,
+    reviewer: Option<crate::auth::User>,
+) -> Result<Response> {
+    let row = app
+        .db
+        .query_one_raw(sql(
+            &app.db,
+            "SELECT COALESCE(u.avatar,c.avatar) AS digest, p.author, p.published, c.status
+         FROM ab_comments c JOIN ab_posts p ON c.post_id=p.id
+         LEFT JOIN ab_users u ON u.name=c.account WHERE c.id=?",
+            [id.into()],
+        ))
+        .await?
+        .ok_or(MISSING)?;
+    if let Some(user) = reviewer {
+        user.can_manage(&row.try_get::<String>("", "author")?)?;
+    } else if row.try_get::<String>("", "status")? != "public"
+        || row.try_get::<Option<i64>>("", "published")?.is_none()
+    {
+        return Err(MISSING);
+    }
     let key: String = row.try_get("", "digest")?;
     if key.len() == 64
         && key.bytes().all(|b| b.is_ascii_hexdigit())
