@@ -2,12 +2,12 @@ import { test, expect } from "bun:test";
 import { postActions, state } from "./model";
 
 test("只有可管理的普通草稿显示发布文章", () => {
-  const author = { name: "alice", role: "author" };
-  const admin = { name: "owner", role: "admin" };
-  const draft = { author: "alice", published: null, blocked: 0, trashed: 0 };
+  const author = { id: "alice", role: "author" };
+  const admin = { id: "owner", role: "admin" };
+  const draft = { author_id: "alice", published: null, blocked: 0, trashed: 0 };
   expect(postActions(draft, author)).toEqual(["publish_draft", "trash"]);
   expect(postActions(draft, admin)).toEqual(["publish_draft", "trash"]);
-  expect(postActions(draft, { ...author, name: "bob" })).toEqual([]);
+  expect(postActions(draft, { ...author, id: "bob" })).toEqual([]);
   expect(postActions({ ...draft, blocked: 1 }, author)).toEqual(["trash"]);
   expect(postActions({ ...draft, trashed: 1 }, admin)).toEqual([
     "restore",
@@ -16,10 +16,10 @@ test("只有可管理的普通草稿显示发布文章", () => {
 });
 
 test("本人只能撤回，管理员只能下架他人的文章", () => {
-  const admin = { name: "owner", role: "admin" };
-  const author = { name: "alice", role: "author" };
-  const post = { author: "alice", published: 1, blocked: 0, trashed: 0 };
-  const own = { ...post, author: admin.name };
+  const admin = { id: "owner", role: "admin" };
+  const author = { id: "alice", role: "author" };
+  const post = { author_id: "alice", published: 1, blocked: 0, trashed: 0 };
+  const own = { ...post, author_id: admin.id };
   expect(postActions(own, admin)).toEqual(["withdraw", "trash"]);
   expect(postActions(post, author)).toEqual(["withdraw", "trash"]);
   expect(postActions(post, admin)).toEqual(["block", "trash"]);

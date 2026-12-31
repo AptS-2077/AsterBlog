@@ -2,6 +2,7 @@ import type { Draft } from "./Composer";
 import type { User } from "./Login";
 export type Post = {
   id: string;
+  author_id: string;
   author: string;
   title: string;
   head: number;
@@ -21,7 +22,7 @@ export type Detail = { post: Post; versions: Version[] };
 export type Comment = {
   id: string;
   nickname: string;
-  account: string | null;
+  logged_in: boolean;
   message: string;
   ip: string;
   title: string;
@@ -54,10 +55,10 @@ export const labels: Record<string, string> = {
   purge: "永久删除",
 };
 export function postActions(
-  post: Pick<Post, "author" | "published" | "blocked" | "trashed">,
-  user: Pick<User, "name" | "role">,
+  post: Pick<Post, "author_id" | "published" | "blocked" | "trashed">,
+  user: Pick<User, "id" | "role">,
 ) {
-  const own = post.author === user.name;
+  const own = post.author_id === user.id;
   const admin = user.role === "admin";
   if (!admin && !(own && user.role === "author")) return [];
   if (post.trashed) return ["restore", "purge"];

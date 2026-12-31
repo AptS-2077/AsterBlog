@@ -20,7 +20,9 @@ pub struct Credentials {
 
 #[derive(FromQueryResult, Serialize)]
 pub struct User {
-    pub name: String,
+    pub id: String,
+    pub username: String,
+    pub nickname: String,
     pub role: String,
     pub disabled: i64,
 }
@@ -52,7 +54,7 @@ fn token(headers: &HeaderMap) -> Result<String> {
 pub async fn current(db: &impl ConnectionTrait, headers: &HeaderMap) -> Result<User> {
     let stmt = sql(
         db,
-        "SELECT u.name,u.role,u.disabled FROM ab_users u JOIN ab_sessions s ON u.name=s.account WHERE s.digest=? AND s.expires>? AND u.disabled=0",
+        "SELECT u.id,u.username,u.nickname,u.role,u.disabled FROM ab_users u JOIN ab_sessions s ON u.id=s.account WHERE s.digest=? AND s.expires>? AND u.disabled=0",
         [token(headers)?.into(), Utc::now().timestamp().into()],
     );
     User::find_by_statement(stmt)
@@ -106,7 +108,7 @@ async fn authenticate(
             .db
             .query_one_raw(sql(
                 &app.db,
-                "SELECT password_hash FROM ab_users WHERE name=? AND disabled=0",
+                "SELECT password_hash FROM ab_users WHERE username=? AND disabled=0",
                 [name.clone().into()],
             ))
             .await?;
@@ -128,7 +130,7 @@ async fn authenticate(
         if db
             .query_one_raw(sql(
                 &db,
-                "SELECT name FROM ab_users WHERE name=?",
+                "SELECT username FROM ab_users WHERE username=?",
                 [name.clone().into()],
             ))
             .await?
@@ -138,14 +140,20 @@ async fn authenticate(
         }
         db.execute_raw(sql(
             &db,
-            "INSERT INTO ab_users (name,password_hash,role) VALUES (?,?,?)",
-            [name.clone().into(), hash.into(), "visitor".into()],
+            "INSERT INTO ab_users (id,username,nickname,password_hash,role) VALUES (?,?,?,?,?)",
+            [
+                crate::posts::id().into(),
+                name.clone().into(),
+                name.clone().into(),
+                hash.into(),
+                "visitor".into(),
+            ],
         ))
         .await?;
     }
     let user = User::find_by_statement(sql(
         &db,
-        "SELECT name,role,disabled FROM ab_users WHERE name=? AND disabled=0",
+        "SELECT id,username,nickname,role,disabled FROM ab_users WHERE username=? AND disabled=0",
         [name.clone().into()],
     ))
     .one(&db)
@@ -164,7 +172,7 @@ async fn authenticate(
         "INSERT INTO ab_sessions (digest,account,expires) VALUES (?,?,?)",
         [
             TokenHash::of(&value).as_str().into(),
-            name.into(),
+            user.id.clone().into(),
             (now + LIFE).into(),
         ],
     ))
@@ -195,7 +203,7 @@ pub async fn users(State(app): State<App>, h: HeaderMap) -> Result<Json<Vec<User
     Ok(Json(
         User::find_by_statement(sql(
             &app.db,
-            "SELECT name,role,disabled FROM ab_users ORDER BY name",
+            "SELECT id,username,nickname,role,disabled FROM ab_users ORDER BY username",
             [],
         ))
         .all(&app.db)
@@ -204,7 +212,7 @@ pub async fn users(State(app): State<App>, h: HeaderMap) -> Result<Json<Vec<User
 }
 #[derive(Deserialize)]
 pub struct AccountChange {
-    name: String,
+    id: String,
     role: String,
     disabled: bool,
 }
@@ -221,16 +229,15 @@ pub async fn manage(
     {
         return Err(FORBIDDEN);
     }
-    validate(&input.name)?;
-    let name = input.name;
+    let id = input.id;
     let n = db
         .execute_raw(sql(
             &db,
-            "UPDATE ab_users SET role=?,disabled=? WHERE name=? AND role<>'admin'",
+            "UPDATE ab_users SET role=?,disabled=? WHERE id=? AND role<>'admin'",
             [
                 input.role.into(),
                 i64::from(input.disabled).into(),
-                name.clone().into(),
+                id.clone().into(),
             ],
         ))
         .await?;
@@ -240,7 +247,7 @@ pub async fn manage(
     db.execute_raw(sql(
         &db,
         "DELETE FROM ab_sessions WHERE account=?",
-        [name.into()],
+        [id.into()],
     ))
     .await?;
     db.commit().await?;
@@ -290,9 +297,56 @@ pub async fn profile(
     app.db
         .execute_raw(sql(
             &app.db,
-            "UPDATE ab_users SET avatar=? WHERE name=?",
-            [hash.into(), u.name.into()],
+            "UPDATE ab_users SET avatar=? WHERE id=?",
+            [hash.into(), u.id.into()],
         ))
         .await?;
     Ok(Json(()))
+}
+
+pub async fn rename(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(nickname): Json<String>,
+) -> Result<Json<User>> {
+    let nickname = nickname.trim().to_owned();
+    if nickname.is_empty() || nickname.chars().count() > 64 || nickname.contains(char::is_control) {
+        return Err(invalid("昵称需 1–64 个字符，不能包含控制字符"));
+    }
+    // Finish the database commit and site swap even if the browser disconnects.
+    tokio::spawn(async move {
+        let _lock = app.writes.lock().await;
+        let tx = app.db.begin().await?;
+        let mut user = current(&tx, &h).await?;
+        if user.nickname != nickname {
+            tx.execute_raw(sql(
+                &tx,
+                "UPDATE ab_users SET nickname=? WHERE id=?",
+                [nickname.clone().into(), user.id.clone().into()],
+            ))
+            .await?;
+            user.nickname = nickname;
+            if tx
+                .query_one_raw(sql(
+                    &tx,
+                    "SELECT 1 FROM ab_posts WHERE author=? AND published IS NOT NULL LIMIT 1",
+                    [user.id.clone().into()],
+                ))
+                .await?
+                .is_some()
+            {
+                let next = crate::posts::render(&tx, &app.title)
+                    .await
+                    .map_err(internal)?;
+                let mut release = app.release.write().await;
+                tx.commit().await?;
+                *release = Some(next);
+                return Ok(Json(user));
+            }
+        }
+        tx.commit().await?;
+        Ok(Json(user))
+    })
+    .await
+    .map_err(internal)?
 }

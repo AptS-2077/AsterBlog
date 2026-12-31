@@ -6,8 +6,8 @@ import pathlib
 import socket
 import subprocess
 import tempfile
-import urllib.request
 import urllib.error
+import urllib.request
 
 binary = pathlib.Path(
     os.environ.get("AB_TEST_BIN", "target/debug/aster_blog")
@@ -15,7 +15,7 @@ binary = pathlib.Path(
 password = "a-test-password-here"
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
-    addr = "127.0.0.1:%s" % sock.getsockname()[1]
+    addr = f"127.0.0.1:{sock.getsockname()[1]}"
 env = {k: v for k, v in os.environ.items() if not k.startswith("AB_")}
 env["AB_BIND"] = addr
 if os.getenv("AB_TEST_DATABASE_URL"):
@@ -77,14 +77,14 @@ def run(cwd, first):
                 "/api/setup",
                 {"action": "database", "code": ticket, "database": "sqlite"},
             )
-            finish = dict(
-                action="finish",
-                code=ticket,
-                name="owner",
-                title="Test & Blog",
-                password=password,
-                registration=True,
-            )
+            finish = {
+                "action": "finish",
+                "code": ticket,
+                "name": "owner",
+                "title": "Test & Blog",
+                "password": password,
+                "registration": True,
+            }
             call("/api/setup", finish)
             call("/api/setup", finish, expected=404)
         else:
@@ -93,20 +93,35 @@ def run(cwd, first):
         call("/api/setup", {}, expected=404)
         call("/api/setup", {}, expected=404, csrf=False)
         assert "Test &amp; Blog" in call("/")
-        admin = call("/api/login", dict(name="owner", password=password))
+        admin = call("/api/login", {"name": "owner", "password": password})
         if not first:
             assert len(call("/api/posts", cookie=admin)) == 1
+            assert call("/api/me", cookie=admin)["nickname"] == "同名作者"
             return
         call("/api/registration", False, admin)
-        credentials = dict(name="alice", password=password)
+        credentials = {"name": "alice", "password": password}
         call("/api/register", credentials, expected=403)
         call("/api/registration", True, admin)
         visitor = call("/api/register", credentials)
         call("/api/posts", cookie=visitor, expected=403)
         call("/api/moderation", cookie=visitor, expected=403)
 
+        profile = call("/api/me", cookie=visitor)
+        uid = profile["id"]
+        assert uid != "alice" and profile["nickname"] == profile["username"] == "alice"
+        call("/api/profile/nickname", "   ", visitor, 422)
+        call("/api/profile/nickname", "字" * 65, visitor, 422)
+        updated = call("/api/profile/nickname", "  同名作者  ", visitor)
+        assert updated["id"] == uid and updated["nickname"] == "同名作者"
+        call("/api/profile/nickname", "同名作者", admin)
+        assert "同名作者" in call("/")
+        assert (
+            sum(u["nickname"] == "同名作者" for u in call("/api/users", cookie=admin))
+            == 2
+        )
+
         def role(value):
-            call("/api/users", dict(name="alice", role=value, disabled=False), admin)
+            call("/api/users", {"id": uid, "role": value, "disabled": False}, admin)
             return call("/api/login", credentials)
 
         author = role("author")
@@ -115,16 +130,16 @@ def run(cwd, first):
         call("/api/posts/" + other["id"], cookie=author, expected=403)
         call(
             "/api/posts",
-            dict(
-                id=other["id"],
-                generation=other["generation"],
-                action="block",
-                reason="test",
-            ),
+            {
+                "id": other["id"],
+                "generation": other["generation"],
+                "action": "block",
+                "reason": "test",
+            },
             admin,
             403,
         )
-        draft = dict(title="Hello <script>", content="**secret**", action="save")
+        draft = {"title": "Hello <script>", "content": "**secret**", "action": "save"}
         key = call("/api/posts", draft, author)
         url = "/posts/" + key + "/"
 
@@ -140,7 +155,12 @@ def run(cwd, first):
         call(url, expected=404)
         mutate("publish", title=draft["title"], content="**hello**")
         assert "<strong>hello</strong>" in call(url)
-        call("/api/posts", dict(id=key, action="withdraw", generation=1), author, 409)
+        call(
+            "/api/posts",
+            {"id": key, "action": "withdraw", "generation": 1},
+            author,
+            409,
+        )
         mutate("save", expected=403, title="no", content="no")
         mutate("publish", title="New", content="second")
         assert "second" in call(url)
@@ -148,16 +168,16 @@ def run(cwd, first):
         comments = "/api/comments/" + key
         call(
             comments,
-            dict(
-                message="wait",
-                anonymous=True,
-                nickname="owner",
-                website="javascript:foo",
-            ),
+            {
+                "message": "wait",
+                "anonymous": True,
+                "nickname": "owner",
+                "website": "javascript:foo",
+            },
             expected=422,
         )
         assert (
-            call(comments, dict(message="wait", anonymous=True, nickname="owner"))
+            call(comments, {"message": "wait", "anonymous": True, "nickname": "owner"})
             == "pending"
         )
         assert call(comments) == []
@@ -169,7 +189,7 @@ def run(cwd, first):
         call(review_avatar, expected=401)
         assert "<svg" in call(review_avatar, cookie=author)
         assert "<svg" in call(review_avatar, cookie=admin)
-        assert call(comments, dict(message="ok"), author) == "public"
+        assert call(comments, {"message": "ok"}, author) == "public"
         review = {"id": entry["id"], "from": "pending", "to": "public"}
         call("/api/moderation", review, author)
         call("/api/moderation", review, admin, 409)
@@ -177,6 +197,21 @@ def run(cwd, first):
         public = call(comments)
         assert len(public) == 2 and all(
             "ip" not in c and "avatar" not in c for c in public
+        )
+        assert all("account" not in c and "username" not in c for c in public)
+        assert "同名作者" in call(url) and "alice" not in call(url)
+        call("/api/profile/nickname", "小星 <AB>", author)
+        assert "小星 &lt;AB&gt;" in call(url) and "小星 &lt;AB&gt;" in call("/")
+        assert "alice" not in call("/") and "alice" not in call(url)
+        assert [(c["nickname"], c["logged_in"]) for c in call(comments)] == [
+            ("owner", False),
+            ("小星 <AB>", True),
+        ]
+        changed = call("/api/posts/" + key, cookie=author)
+        assert changed["post"]["author_id"] == uid
+        assert all(v["saved_by"] == "小星 <AB>" for v in changed["versions"])
+        assert any(
+            c["acted_by"] == "小星 <AB>" for c in call("/api/moderation", cookie=admin)
         )
         limited = role("visitor")
         call("/api/moderation", cookie=author, expected=401)
@@ -208,7 +243,11 @@ def run(cwd, first):
         mutate("save", title="Latest", content="**latest saved text**")
         call(
             "/api/posts",
-            dict(action="publish_draft", id=key, generation=previous["generation"]),
+            {
+                "action": "publish_draft",
+                "id": key,
+                "generation": previous["generation"],
+            },
             author,
             409,
         )
@@ -224,7 +263,7 @@ def run(cwd, first):
         mutate("publish_draft", admin, 409)
         mutate("purge", author)
         assert not call("/api/moderation", cookie=admin)
-        call("/api/users", dict(name="alice", role="author", disabled=True), admin)
+        call("/api/users", {"id": uid, "role": "author", "disabled": True}, admin)
         call("/api/me", cookie=author, expected=401)
         call("/api/login", credentials, expected=401)
         call("/api/logout", {}, admin)
@@ -239,11 +278,12 @@ with tempfile.TemporaryDirectory() as tmp:
     run(tmp, False)
     subprocess.run([binary, "export", "public"], cwd=tmp, env=env, check=True)
     assert "你好，世界" in pathlib.Path(tmp, "public/index.html").read_text()
+    assert "同名作者" in pathlib.Path(tmp, "public/index.html").read_text()
     if "AB_DATABASE_URL" not in env:
         pathlib.Path(tmp, "data/aster.sqlite").rename(pathlib.Path(tmp, "backup"))
         assert (
             subprocess.run(
-                [binary], cwd=tmp, env=env, timeout=10, capture_output=True
+                [binary], cwd=tmp, env=env, timeout=10, check=False, capture_output=True
             ).returncode
             != 0
         )

@@ -58,13 +58,21 @@ function App() {
   }, []);
   if (user === undefined) return <div className="loading" />;
   return user ? (
-    <Studio user={user} exit={() => setUser(null)} />
+    <Studio user={user} setUser={setUser} exit={() => setUser(null)} />
   ) : (
     <Login enter={setUser} />
   );
 }
 
-function Studio({ user, exit }: { user: User; exit: () => void }) {
+function Studio({
+  user,
+  setUser,
+  exit,
+}: {
+  user: User;
+  setUser: (user: User) => void;
+  exit: () => void;
+}) {
   const admin = user.role === "admin",
     writer = admin || user.role === "author";
   const [page, select] = useState(writer ? "posts" : "profile");
@@ -281,8 +289,10 @@ function Studio({ user, exit }: { user: User; exit: () => void }) {
           {labels[page]}
           <Menu.Root>
             <Menu.Trigger className="plain right">
-              <span className="avatar">{user.name[0].toUpperCase()}</span>
-              {user.name}
+              <span className="avatar shrink-0">
+                {Array.from(user.nickname)[0]?.toUpperCase()}
+              </span>
+              <span className="max-w-[22vw] truncate">{user.nickname}</span>
               <Down />
             </Menu.Trigger>
             <Menu.Portal>
@@ -536,7 +546,7 @@ function Studio({ user, exit }: { user: User; exit: () => void }) {
                               <b className="me-2">{c.nickname}</b>
                               <small>
                                 <span className="whitespace-nowrap">
-                                  {c.account ? "已登录" : "未登录"}
+                                  {c.logged_in ? "已登录" : "未登录"}
                                 </span>{" "}
                                 · {date(c.created_at)} · {c.title}
                               </small>
@@ -609,8 +619,11 @@ function Studio({ user, exit }: { user: User; exit: () => void }) {
                     </button>
                   </div>
                   {users.map((u) => (
-                    <div className="line" key={u.name}>
-                      <strong className="grow">{u.name}</strong>
+                    <div className="line" key={u.id}>
+                      <div className="grow min-w-0 wrap-anywhere">
+                        <strong>{u.nickname}</strong>{" "}
+                        <small className="ms-2">@{u.username}</small>
+                      </div>
                       <span className="badge">
                         {u.disabled ? "已停用" : labels[u.role]}
                       </span>
@@ -625,10 +638,10 @@ function Studio({ user, exit }: { user: User; exit: () => void }) {
                             onClick={() =>
                               ask({
                                 title: action,
-                                body: u.name + " 的现有登录会话将失效。",
+                                body: `${u.nickname}（@${u.username}）的现有登录会话将失效。`,
                                 run: async () => {
                                   await api("users", {
-                                    name: u.name,
+                                    id: u.id,
                                     role: i
                                       ? u.role
                                       : u.role === "author"
@@ -650,9 +663,45 @@ function Studio({ user, exit }: { user: User; exit: () => void }) {
               )}
               {page === "profile" && (
                 <div className="panel p-7 grid gap-5 max-w-160">
-                  <h2>
-                    {user.name}　<small>{labels[user.role]}</small>
+                  <h2 className="flex items-baseline gap-2">
+                    <span className="wrap-anywhere">@{user.username}</span>
+                    <small className="shrink-0">{labels[user.role]}</small>
                   </h2>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const value = String(
+                        new FormData(e.currentTarget).get("nickname") ?? "",
+                      );
+                      void run(async () => {
+                        const updated = await api<User>(
+                          "profile/nickname",
+                          value,
+                        );
+                        setUser(updated);
+                        say("昵称已更新");
+                      });
+                    }}
+                  >
+                    <label>
+                      公开昵称
+                      <input
+                        key={user.nickname}
+                        name="nickname"
+                        defaultValue={user.nickname}
+                        required
+                        autoComplete="nickname"
+                        aria-describedby="nickname-note"
+                      />
+                    </label>
+                    <small id="nickname-note" className="mt-2 block">
+                      1–64
+                      个字符。修改后，已发布文章和历史评论会同步显示新昵称。登录用户名保持不变。
+                    </small>
+                    <button className="primary mt-4" disabled={busy}>
+                      保存昵称
+                    </button>
+                  </form>
                   <label>
                     外观
                     <select

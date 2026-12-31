@@ -1,7 +1,13 @@
 import { useState, useRef, useEffect } from "react";
 import { ArrowRight, BrandIcon, External } from "./Icon";
 import { api, describe } from "./api";
-export type User = { name: string; role: string; disabled: number };
+export type User = {
+  id: string;
+  username: string;
+  nickname: string;
+  role: string;
+  disabled: number;
+};
 export function Brand() {
   return (
     <strong className="brand">
@@ -53,7 +59,7 @@ export function Login({ enter }: { enter: (u: User) => void }) {
             <h1>{register ? "创建账号" : "登录创作中心"}</h1>
             <p className="text-subtle mt-1.5">
               {register
-                ? "注册后即可开始撰写文章。"
+                ? "注册后可发表评论，管理员可授予作者权限。"
                 : "使用你的 AsterBlog 账号继续。"}
             </p>
           </div>

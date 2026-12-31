@@ -43,10 +43,18 @@ pub fn avatar_key(email: &str) -> Result<String> {
     }
     Ok(aster_forge_crypto::sha256_hex(email.as_bytes()))
 }
+fn serialize_login<S: serde::Serializer>(
+    account: &Option<String>,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.serialize_bool(account.is_some())
+}
+
 #[derive(FromQueryResult, Serialize)]
 pub struct PublicComment {
     id: String,
     nickname: String,
+    #[serde(rename = "logged_in", serialize_with = "serialize_login")]
     account: Option<String>,
     message: String,
     created_at: String,
@@ -60,7 +68,9 @@ pub async fn list(
     let db = &app.db;
     let stmt = sql(
         db,
-        "SELECT c.id,c.nickname,c.account,c.message,c.created_at,c.website FROM ab_comments c JOIN ab_posts p ON c.post_id=p.id WHERE p.id=? AND p.published IS NOT NULL AND c.status='public' ORDER BY c.created_at",
+        "SELECT c.id,COALESCE(u.nickname,c.nickname) AS nickname,c.account,c.message,c.created_at,c.website
+         FROM ab_comments c JOIN ab_posts p ON c.post_id=p.id
+         LEFT JOIN ab_users u ON u.id=c.account WHERE p.id=? AND p.published IS NOT NULL AND c.status='public' ORDER BY c.created_at",
         [post.into()],
     );
     Ok(Json(PublicComment::find_by_statement(stmt).all(db).await?))
@@ -105,7 +115,7 @@ pub async fn submit(
         (name.to_owned(), None, avatar_key(&c.email)?, "pending")
     } else {
         let u = current(db, &h).await?;
-        (u.name.clone(), Some(u.name), String::new(), "public")
+        (String::new(), Some(u.id), String::new(), "public")
     };
     let website = if c.website.trim().is_empty() {
         String::new()
@@ -125,7 +135,31 @@ pub async fn submit(
     if message.is_empty() || message.chars().count() > 2000 {
         return Err(invalid("评论需 1–2000 字"));
     }
-    if let Some(row)=db.query_one_raw(sql(db,"SELECT message FROM ab_comments WHERE post_id=? AND ip=? AND nickname=? ORDER BY created_at DESC LIMIT 1",[post.clone().into(),ip.to_string().into(),nickname.clone().into()])).await? && row.try_get::<String>("","message")?==message{return Err(invalid("请勿重复提交相同评论"))}
+    let previous = match &account {
+        Some(id) => sql(
+            db,
+            "SELECT message FROM ab_comments WHERE post_id=? AND ip=? AND account=? ORDER BY created_at DESC LIMIT 1",
+            [
+                post.clone().into(),
+                ip.to_string().into(),
+                id.clone().into(),
+            ],
+        ),
+        None => sql(
+            db,
+            "SELECT message FROM ab_comments WHERE post_id=? AND ip=? AND account IS NULL AND nickname=? ORDER BY created_at DESC LIMIT 1",
+            [
+                post.clone().into(),
+                ip.to_string().into(),
+                nickname.clone().into(),
+            ],
+        ),
+    };
+    if let Some(row) = db.query_one_raw(previous).await?
+        && row.try_get::<String>("", "message")? == message
+    {
+        return Err(invalid("请勿重复提交相同评论"));
+    }
     db.execute_raw(sql(db,"INSERT INTO ab_comments (id,post_id,nickname,account,avatar,website,message,ip,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
         [id().into(),post.into(),nickname.into(),account.into(),avatar.into(),website.into(),message.into(),ip.to_string().into(),status.into(),now().into()])).await?;
     Ok(Json(status.to_owned()))
@@ -135,6 +169,7 @@ pub async fn submit(
 pub struct Moderation {
     id: String,
     nickname: String,
+    #[serde(rename = "logged_in", serialize_with = "serialize_login")]
     account: Option<String>,
     message: String,
     ip: String,
@@ -149,7 +184,12 @@ pub async fn queue(State(app): State<App>, h: HeaderMap) -> Result<Json<Vec<Mode
     let author = current(db, &h).await?.scope()?.unwrap_or_default();
     let stmt = sql(
         db,
-        "SELECT c.*,v.title FROM ab_comments c JOIN ab_posts p ON p.id=c.post_id JOIN ab_versions v ON v.post_id=p.id AND v.revision=p.head WHERE (p.author=? OR ?='') ORDER BY c.created_at DESC",
+        "SELECT c.id,COALESCE(u.nickname,c.nickname) AS nickname,c.account,c.message,c.ip,c.status,
+                v.title,c.created_at,r.nickname AS acted_by,c.acted_at
+         FROM ab_comments c JOIN ab_posts p ON p.id=c.post_id
+         JOIN ab_versions v ON v.post_id=p.id AND v.revision=p.head
+         LEFT JOIN ab_users u ON u.id=c.account LEFT JOIN ab_users r ON r.id=c.acted_by
+         WHERE (p.author=? OR ?='') ORDER BY c.created_at DESC",
         [author.clone().into(), author.into()],
     );
     Ok(Json(Moderation::find_by_statement(stmt).all(db).await?))
@@ -189,7 +229,7 @@ pub async fn review(
             "UPDATE ab_comments SET status=?,acted_by=?,acted_at=? WHERE id=? AND status=?",
             [
                 c.to.into(),
-                user.name.into(),
+                user.id.into(),
                 now().into(),
                 c.id.into(),
                 c.from.into(),
@@ -227,7 +267,7 @@ async fn comment_image(
             &app.db,
             "SELECT COALESCE(u.avatar,c.avatar) AS digest, p.author, p.published, c.status
          FROM ab_comments c JOIN ab_posts p ON c.post_id=p.id
-         LEFT JOIN ab_users u ON u.name=c.account WHERE c.id=?",
+         LEFT JOIN ab_users u ON u.id=c.account WHERE c.id=?",
             [id.into()],
         ))
         .await?

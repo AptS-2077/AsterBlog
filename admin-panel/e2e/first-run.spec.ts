@@ -115,6 +115,22 @@ test("首次安装、锁定向导、发布、匿名评论与审核", async ({ pa
       )
       .toBe(true);
     await check("moderation");
+    await click("个人设置");
+    const nickname = page.getByLabel("公开昵称");
+    await expect(nickname).toHaveValue("writer");
+    await nickname.fill("星河旅人");
+    await click("保存昵称");
+    await expect(page.getByText("昵称已更新")).toBeVisible();
+    await expect(page.locator(".topbar")).toContainText("星河旅人");
+    await check("profile");
+    await reader.reload();
+    await expect(reader.locator("article .date")).toContainText("星河旅人");
+    await expect(reader.locator("#entries")).toContainText("星河旅人");
+    await expect(reader.locator("#entries")).toContainText("访客");
+    await expect(reader.locator("body")).not.toContainText("writer");
+    await click("用户管理");
+    const account = page.locator(".line").filter({ hasText: "@writer" });
+    await expect(account).toContainText("星河旅人");
     await reader.close();
     await click("文章管理");
     await click("第一篇笔记 更多");

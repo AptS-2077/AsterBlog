@@ -25,7 +25,7 @@
       const meta = document.createElement("small");
       meta.textContent =
         "　" +
-        (c.account ? "已登录" : "未登录") +
+        (c.logged_in ? "已登录" : "未登录") +
         " · " +
         new Date(c.created_at).toLocaleString();
       const body = document.createElement("p");
@@ -42,7 +42,7 @@
     if (!anonymous) form.querySelector("fieldset").remove();
     form.querySelector("#identity").textContent = anonymous
       ? "未登录，评论审核通过后可见。"
-      : "当前账号 · " + (await res.json()).name;
+      : "当前账号 · " + (await res.json()).nickname;
     root.hidden = false;
     form.onsubmit = async (e) => {
       e.preventDefault();

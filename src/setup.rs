@@ -44,7 +44,7 @@ async fn inspect(db: &DatabaseConnection) -> anyhow::Result<Option<String>> {
         return Ok(None);
     }
     // Partial installations must never be treated as an empty database.
-    let row=db.query_one_raw(sql(db,"SELECT s.title FROM ab_settings s JOIN ab_schema v ON v.version_no=1 WHERE s.id=1 AND EXISTS (SELECT 1 FROM ab_users WHERE role='admin' AND disabled=0)",[])).await?;
+    let row=db.query_one_raw(sql(db,"SELECT s.title FROM ab_settings s JOIN ab_schema v ON v.version_no IN (1,2) WHERE s.id=1 AND EXISTS (SELECT 1 FROM ab_users WHERE role='admin' AND disabled=0)",[])).await?;
     let row = row.ok_or_else(|| anyhow::anyhow!("数据库缺少有效站点或管理员，请检查备份"))?;
     for check in [
         "SELECT id FROM ab_posts",
@@ -104,6 +104,16 @@ pub async fn export(path: &std::path::Path) -> anyhow::Result<()> {
     let title = inspect(&db)
         .await?
         .ok_or_else(|| anyhow::anyhow!("未找到站点"))?;
+    anyhow::ensure!(
+        db.query_one_raw(sql(
+            &db,
+            "SELECT version_no FROM ab_schema WHERE version_no=2",
+            []
+        ))
+        .await?
+        .is_some(),
+        "请先启动服务完成数据库升级，再导出静态站点"
+    );
     posts::render(&db, &title).await?.export(path)
 }
 
@@ -124,6 +134,7 @@ pub async fn router(secure: bool) -> anyhow::Result<Router> {
     if let Some(url) = &fixed {
         let db = db::connect(url).await?;
         if let Some(title) = inspect(&db).await? {
+            db::migrate(&db).await?;
             if !std::path::Path::new(CONFIG).try_exists()? {
                 persist(url)?
             }
@@ -256,16 +267,17 @@ async fn advance(w: Setup, i: Input) -> Result<Json<serde_json::Value>> {
         [title.into(), i64::from(i.registration).into()],
     ))
     .await?;
+    let admin_id = posts::id();
     tx.execute_raw(sql(
         &tx,
-        "INSERT INTO ab_users(name,password_hash,avatar,role) VALUES (?,?,?,'admin')",
-        [i.name.clone().into(), hash.into(), avatar.into()],
+        "INSERT INTO ab_users(id,username,nickname,password_hash,avatar,role) VALUES (?,?,?,?,?,'admin')",
+        [admin_id.clone().into(),i.name.clone().into(),i.name.into(),hash.into(),avatar.into()],
     ))
     .await?;
     let id = posts::id();
     let time = posts::now();
-    tx.execute_raw(sql(&tx,"INSERT INTO ab_posts(id,author,head,published,published_at,updated_at) VALUES (?,?,1,1,?,?)",[id.clone().into(),i.name.clone().into(),time.clone().into(),time.clone().into()])).await?;
-    tx.execute_raw(sql(&tx,"INSERT INTO ab_versions(post_id,revision,title,content,saved_by,saved_at) VALUES (?,1,'你好，世界！','欢迎来到 **AsterBlog**。这是你的第一篇文章。你可以在创作中心修改或删除它。',?,?)",[id.into(),i.name.into(),time.into()])).await?;
+    tx.execute_raw(sql(&tx,"INSERT INTO ab_posts(id,author,head,published,published_at,updated_at) VALUES (?,?,1,1,?,?)",[id.clone().into(),admin_id.clone().into(),time.clone().into(),time.clone().into()])).await?;
+    tx.execute_raw(sql(&tx,"INSERT INTO ab_versions(post_id,revision,title,content,saved_by,saved_at) VALUES (?,1,'你好，世界！','欢迎来到 **AsterBlog**。这是你的第一篇文章。你可以在创作中心修改或删除它。',?,?)",[id.into(),admin_id.into(),time.into()])).await?;
     // Prepare every fallible part of the live router before publishing the site.
     let site = posts::render(&tx, title).await.map_err(internal)?;
     let app = crate::open(db, title, w.secure, site)

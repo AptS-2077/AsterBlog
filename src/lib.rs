@@ -95,6 +95,7 @@ async fn open(
         .route("/api/users", get(auth::users).post(auth::manage))
         .route("/api/registration", get(auth::settings).post(auth::toggle))
         .route("/api/profile", post(auth::profile))
+        .route("/api/profile/nickname", post(auth::rename))
         .route(
             "/api/comments/{id}",
             get(comments::list).post(comments::submit),

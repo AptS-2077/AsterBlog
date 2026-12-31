@@ -24,6 +24,7 @@ pub fn id() -> String {
 #[derive(FromQueryResult, Serialize)]
 pub struct Post {
     id: String,
+    author_id: String,
     author: String,
     title: String,
     head: i64,
@@ -50,8 +51,7 @@ pub struct Detail {
     versions: Vec<Version>,
 }
 
-const SELECT: &str =
-    "SELECT p.*,v.title FROM ab_posts p JOIN ab_versions v ON v.post_id=p.id AND v.revision=p.head";
+const SELECT: &str = "SELECT p.id,p.author AS author_id,u.nickname AS author,p.head,p.published,p.blocked,p.trashed,p.reason,p.generation,p.updated_at,v.title FROM ab_posts p JOIN ab_users u ON u.id=p.author JOIN ab_versions v ON v.post_id=p.id AND v.revision=p.head";
 fn query(
     db: &impl ConnectionTrait,
     clause: &'static str,
@@ -65,7 +65,7 @@ impl User {
     pub fn scope(&self) -> Result<Option<String>> {
         match self.role.as_str() {
             "admin" => Ok(None),
-            "author" => Ok(Some(self.name.clone())),
+            "author" => Ok(Some(self.id.clone())),
             _ => Err(FORBIDDEN),
         }
     }
@@ -80,10 +80,10 @@ pub async fn list(State(app): State<App>, h: HeaderMap) -> Result<Json<Vec<Post>
     let db = &app.db;
     let scope = current(db, &h).await?.scope()?;
     let stmt = match scope {
-        Some(name) => query(
+        Some(id) => query(
             db,
             "WHERE p.author=? ORDER BY p.updated_at DESC",
-            vec![name.into()],
+            vec![id.into()],
         ),
         None => query(db, "ORDER BY p.updated_at DESC", vec![]),
     };
@@ -94,7 +94,7 @@ async fn find(db: &impl ConnectionTrait, user: &User, id: &str) -> Result<Post> 
         .one(db)
         .await?
         .ok_or(MISSING)?;
-    user.can_manage(&post.author)?;
+    user.can_manage(&post.author_id)?;
     Ok(post)
 }
 pub async fn detail(
@@ -107,7 +107,7 @@ pub async fn detail(
     let post = find(&db, &user, &id).await?;
     let versions = Version::find_by_statement(sql(
         &db,
-        "SELECT * FROM ab_versions WHERE post_id=? ORDER BY revision DESC",
+        "SELECT v.revision,v.title,v.content,v.saved_at,u.nickname AS saved_by FROM ab_versions v JOIN ab_users u ON u.id=v.saved_by WHERE v.post_id=? ORDER BY v.revision DESC",
         [id.into()],
     ))
     .all(&db)
@@ -192,14 +192,15 @@ async fn apply(app: App, h: HeaderMap, c: Change) -> Result<String> {
             "INSERT INTO ab_posts (id,author,head,updated_at) VALUES (?,?,0,?)",
             [
                 id.clone().into(),
-                user.name.clone().into(),
+                user.id.clone().into(),
                 time.clone().into(),
             ],
         ))
         .await?;
         Post {
             id,
-            author: user.name.clone(),
+            author_id: user.id.clone(),
+            author: user.nickname.clone(),
             head: 0,
             title: String::new(),
             reason: String::new(),
@@ -235,7 +236,7 @@ async fn apply(app: App, h: HeaderMap, c: Change) -> Result<String> {
             if changed {
                 p.head += 1;
                 db.execute_raw(sql(&db,"INSERT INTO ab_versions (post_id,revision,title,content,saved_by,saved_at) VALUES (?,?,?,?,?,?)",
-                  [p.id.clone().into(),p.head.into(),title.into(),c.content.into(),user.name.into(),time.clone().into()])).await?;
+                  [p.id.clone().into(),p.head.into(),title.into(),c.content.into(),user.id.into(),time.clone().into()])).await?;
             }
             p.published = publishing.then_some(p.head);
         }
@@ -245,8 +246,8 @@ async fn apply(app: App, h: HeaderMap, c: Change) -> Result<String> {
             }
             p.published = Some(p.head);
         }
-        Withdraw if live && p.author == user.name => p.published = None,
-        Block if live && admin && p.author != user.name => {
+        Withdraw if live && p.author_id == user.id => p.published = None,
+        Block if live && admin && p.author_id != user.id => {
             if c.reason.trim().is_empty() || c.reason.chars().count() > 512 {
                 return Err(invalid("请填写下架原因，最多 512 字"));
             }
@@ -309,7 +310,7 @@ async fn apply(app: App, h: HeaderMap, c: Change) -> Result<String> {
 
 pub async fn render(db: &impl ConnectionTrait, title: &str) -> anyhow::Result<Site> {
     let mut articles = vec![];
-    for row in db.query_all_raw(sql(db,"SELECT p.id,p.author,p.published_at,v.title,v.content FROM ab_posts p JOIN ab_versions v ON v.post_id=p.id AND v.revision=p.published WHERE p.trashed=0 AND p.blocked=0 ORDER BY p.published_at DESC,p.id",[])).await?{
+    for row in db.query_all_raw(sql(db,"SELECT p.id,u.nickname AS author,p.published_at,v.title,v.content FROM ab_posts p JOIN ab_users u ON u.id=p.author JOIN ab_versions v ON v.post_id=p.id AND v.revision=p.published WHERE p.trashed=0 AND p.blocked=0 ORDER BY p.published_at DESC,p.id",[])).await?{
         let date:String=row.try_get("","published_at")?;
         articles.push(Article{id:row.try_get("","id")?,author:row.try_get("","author")?,title:row.try_get("","title")?,content:row.try_get("","content")?,date:date.chars().take(10).collect()});
     }
