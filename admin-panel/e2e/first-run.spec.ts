@@ -90,6 +90,11 @@ test("首次安装、锁定向导、发布、匿名评论与审核", async ({ pa
     await reader.close();
     await click("文章管理");
     await click("第一篇笔记 更多");
+    await expect(page.getByRole("menuitem", { name: /下架/ })).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "撤回为草稿" }).click();
+    await click("确认");
+    await expect(page.getByText("操作成功")).toBeVisible();
+    await click("第一篇笔记 更多");
     await page.getByRole("menuitem", { name: "移入回收站" }).click();
     await click("确认");
     await expect(page.getByText("第一篇笔记", { exact: true })).toHaveCount(0);

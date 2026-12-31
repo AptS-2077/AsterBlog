@@ -11,6 +11,7 @@ import {
   type Detail,
   type Comment,
   date,
+  postActions,
   state,
   labels,
 } from "./model";
@@ -485,21 +486,7 @@ function Studio({ user, exit }: { user: User; exit: () => void }) {
                                     查看文章 <External />
                                   </Menu.Item>
                                 )}
-                                {(trash
-                                  ? ["restore", "purge"]
-                                  : [
-                                      ...(post.published
-                                        ? [
-                                            "withdraw",
-                                            ...(admin ? ["block"] : []),
-                                          ]
-                                        : []),
-                                      ...(post.blocked && admin
-                                        ? ["unblock"]
-                                        : []),
-                                      "trash",
-                                    ]
-                                ).map((action) => (
+                                {postActions(post, user).map((action) => (
                                   <Menu.Item
                                     key={action}
                                     className={

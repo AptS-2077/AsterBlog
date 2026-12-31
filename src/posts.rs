@@ -237,8 +237,8 @@ async fn apply(app: App, h: HeaderMap, c: Change) -> Result<String> {
             }
             p.published = publishing.then_some(p.head);
         }
-        Withdraw if live => p.published = None,
-        Block if live && admin => {
+        Withdraw if live && p.author == user.name => p.published = None,
+        Block if live && admin && p.author != user.name => {
             if c.reason.trim().is_empty() || c.reason.chars().count() > 512 {
                 return Err(invalid("请填写下架原因，最多 512 字"));
             }

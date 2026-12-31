@@ -113,6 +113,17 @@ def run(cwd, first):
         call("/api/me", cookie=visitor, expected=401)
         other = call("/api/posts", cookie=admin)[0]
         call("/api/posts/" + other["id"], cookie=author, expected=403)
+        call(
+            "/api/posts",
+            dict(
+                id=other["id"],
+                generation=other["generation"],
+                action="block",
+                reason="test",
+            ),
+            admin,
+            403,
+        )
         draft = dict(title="Hello <script>", content="**secret**", action="save")
         key = call("/api/posts", draft, author)
         url = "/posts/" + key + "/"
@@ -166,6 +177,9 @@ def run(cwd, first):
         call("/api/posts/" + key, cookie=limited, expected=403)
         author = role("author")
         call("/api/posts/" + key, cookie=author)
+        mutate("withdraw", admin, 403)
+        mutate("block", author, 403, reason="test")
+        assert "second" in call(url)
         mutate("block", admin, reason="test")
         assert call(comments) == []
         call(url, expected=404)

@@ -1,4 +1,5 @@
 import type { Draft } from "./Composer";
+import type { User } from "./Login";
 export type Post = {
   id: string;
   author: string;
@@ -45,12 +46,24 @@ export const labels: Record<string, string> = {
   save: "保存草稿",
   publish: "发布",
   withdraw: "撤回为草稿",
-  block: "强制下架",
+  block: "下架文章",
   unblock: "解除下架",
   remove: "移入回收站",
   restore: "恢复",
   purge: "永久删除",
 };
+export function postActions(
+  post: Pick<Post, "author" | "published" | "blocked" | "trashed">,
+  user: Pick<User, "name" | "role">,
+) {
+  const own = post.author === user.name;
+  const admin = user.role === "admin";
+  if (!admin && !(own && user.role === "author")) return [];
+  if (post.trashed) return ["restore", "purge"];
+  if (post.blocked && admin) return ["unblock", "trash"];
+  if (post.published) return [own ? "withdraw" : "block", "trash"];
+  return ["trash"];
+}
 export const state = (p: Pick<Post, "trashed" | "blocked" | "published">) =>
   p.trashed ? "回收站" : p.blocked ? "已下架" : p.published ? "已发布" : "草稿";
 export const date = (s: string) =>
